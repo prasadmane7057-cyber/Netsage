@@ -1,0 +1,520 @@
+[
+  {
+    "case_id": "CASE-001",
+    "title": "PC-A Cannot Ping Default Gateway (Subnet Mask Boundary Error)",
+    "symptom": "PC-A (192.168.10.18/28) cannot ping its default gateway Router R1 (192.168.10.1/28) or reach the Internet.",
+    "topology_notes": "Topology: PC-A [Fa0] <---> [Fa0/1] SW1 [Gi0/1] <---> [Gi0/0] R1 (Default Gateway). Both devices are connected to VLAN 10.",
+    "devices_involved": [
+      "PC-A",
+      "SW1",
+      "R1"
+    ],
+    "show_outputs": "PC-A> ipconfig\nFastEthernet0 Connection:\n   IP Address......................: 192.168.10.18\n   Subnet Mask.....................: 255.255.255.240 (/28)\n   Default Gateway.................: 192.168.10.1\n\nPC-A> ping 192.168.10.1\nPinging 192.168.10.1 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\nPing statistics for 192.168.10.1:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nR1# show ip interface brief\nInterface              IP-Address      OK? Method Status                Protocol\nGigabitEthernet0/0     192.168.10.1    YES manual up                    up      \nGigabitEthernet0/1     unassigned      YES unset  administratively down down    \n\nR1# show run interface gigabitEthernet 0/0\ninterface GigabitEthernet0/0\n ip address 192.168.10.1 255.255.255.240\n duplex auto\n speed auto\n!",
+    "expected_fault": "Subnet Mask /28 Boundary Error. The /28 mask has a block size of 16. Subnet 1 is 192.168.10.0/28 (Usable: .1-.14). Subnet 2 is 192.168.10.16/28 (Usable: .17-.30). PC-A (.18) and R1 (.1) reside in different subnets without a router.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Default Gateway",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-002",
+    "title": "Inter-VLAN Routing Drop (Access Mode on Trunk Link)",
+    "symptom": "PC in VLAN 10 cannot ping PC in VLAN 20. Router-on-a-stick sub-interfaces are configured on R1, but ARP fails across switchport.",
+    "topology_notes": "Topology: PC1 (VLAN 10) & PC2 (VLAN 20) -> SW1 [Gi0/1] -> [Gi0/0] R1 (Sub-interfaces Gi0/0.10 and Gi0/0.20).",
+    "devices_involved": [
+      "PC1",
+      "PC2",
+      "SW1",
+      "R1"
+    ],
+    "show_outputs": "SW1# show interfaces gigabitEthernet 0/1 switchport\nName: Gi0/1\nSwitchport: Enabled\nAdministrative Mode: static access\nOperational Mode: static access\nAdministrative Trunking Encapsulation: dot1q\nNegotiation of Trunking: Off\nAccess Mode VLAN: 1 (default)\nTrunking Native Mode VLAN: 1 (default)\n\nSW1# show interfaces trunk\n(No active trunk interfaces found)\n\nR1# show ip interface brief\nInterface              IP-Address      OK? Method Status                Protocol\nGigabitEthernet0/0     unassigned      YES unset  up                    up      \nGigabitEthernet0/0.10  192.168.10.1    YES manual up                    up      \nGigabitEthernet0/0.20  192.168.20.1    YES manual up                    up      \n\nR1# show run interface gigabitEthernet 0/0.10\ninterface GigabitEthernet0/0.10\n encapsulation dot1Q 10\n ip address 192.168.10.1 255.255.255.0\n!",
+    "expected_fault": "Switchport Gi0/1 connected to router R1 is configured as an Access port in VLAN 1 instead of an 802.1Q Trunk port (switchport mode trunk), causing 802.1Q tagged frames from sub-interfaces to be discarded.",
+    "osi_layer": "Layer 2 - Data Link",
+    "concept_tag": "VLAN",
+    "severity": "Critical",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-003",
+    "title": "DHCP Client Broadcast Dropped (Missing IP Helper-Address)",
+    "symptom": "Engineering PC in VLAN 30 fails to receive an IP address via DHCP from centralized DHCP Server (10.10.10.50).",
+    "topology_notes": "Topology: PC-Eng (VLAN 30) -> SW1 -> [Gi0/0.30] R1 [Gi0/1] -> DHCP-Server (10.10.10.50 in Server VLAN).",
+    "devices_involved": [
+      "PC-Eng",
+      "R1",
+      "DHCP-Server"
+    ],
+    "show_outputs": "PC-Eng> ipconfig /renew\nDHCP client renewal failed: Request timed out.\nAuto-Configuration IP Address: 169.254.42.112 (APIPA)\n\nR1# show run interface gigabitEthernet 0/0.30\ninterface GigabitEthernet0/0.30\n encapsulation dot1Q 30\n ip address 192.168.30.1 255.255.255.0\n!\n\nR1# show ip route 10.10.10.50\nRouting entry for 10.10.10.0/24\n  Known via \"connected\", distance 0, metric 0 (connected, via interface GigabitEthernet0/1)\n  * directly connected, via GigabitEthernet0/1",
+    "expected_fault": "Router R1 drops the client DHCP Discover broadcast (255.255.255.255:67) on sub-interface Gi0/0.30 because ip helper-address 10.10.10.50 is missing, preventing DHCP Relay forward as unicast.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "DHCP",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-004",
+    "title": "VLAN 30 Pruned on Trunk Link (Allowed VLAN List Misconfig)",
+    "symptom": "Hosts in VLAN 10 and VLAN 20 communicate across switches SW1 and SW2, but hosts in VLAN 30 experience 100% packet loss.",
+    "topology_notes": "Topology: SW1 [Gi0/24] <== Trunk ==> [Gi0/24] SW2. VLANs 10, 20, and 30 exist in both switches.",
+    "devices_involved": [
+      "SW1",
+      "SW2"
+    ],
+    "show_outputs": "SW1# show interfaces trunk\nPort        Mode             Encapsulation  Status        Native vlan\nGi0/24      on               802.1q         trunking      1\n\nPort        Vlans allowed on trunk\nGi0/24      10,20\n\nPort        Vlans allowed and active in management domain\nGi0/24      10,20\n\nPort        Vlans in spanning tree forwarding state and not pruned\nGi0/24      10,20\n\nSW1# show vlan brief\nVLAN Name                             Status    Ports\n---- -------------------------------- --------- -------------------------------\n1    default                          active    Fa0/1 - Fa0/10\n10   Sales                            active    Fa0/11 - Fa0/15\n20   HR                               active    Fa0/16 - Fa0/20\n30   Engineering                      active    Fa0/21 - Fa0/24",
+    "expected_fault": "Trunk port Gi0/24 on SW1 has a restricted allowed VLAN list (switchport trunk allowed vlan 10,20) that excludes VLAN 30.",
+    "osi_layer": "Layer 2 - Data Link",
+    "concept_tag": "VLAN",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-005",
+    "title": "Native VLAN Mismatch on 802.1Q Trunk Link",
+    "symptom": "Continuous console syslog errors: %CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on GigabitEthernet0/1 (99), with SW2 GigabitEthernet0/1 (1). Spanning-tree blocking port.",
+    "topology_notes": "Topology: SW1 [Gi0/1] <== 802.1Q Trunk ==> [Gi0/1] SW2.",
+    "devices_involved": [
+      "SW1",
+      "SW2"
+    ],
+    "show_outputs": "SW1# show interfaces trunk\nPort        Mode             Encapsulation  Status        Native vlan\nGi0/1       on               802.1q         trunking      99\n\nSW2# show interfaces trunk\nPort        Mode             Encapsulation  Status        Native vlan\nGi0/1       on               802.1q         trunking      1\n\nSW1# show spanning-tree interface gi0/1\nVlan             Role Sts Cost      Prio.Nbr Type\n---------------- ---- --- --------- -------- --------------------------------\nVLAN0001         Root BKP 4         128.1    P2p *PVID_Inc\nVLAN0099         Desg FWD 4         128.1    P2p",
+    "expected_fault": "Native VLAN mismatch. SW1 has native VLAN 99 configured on trunk Gi0/1 (switchport trunk native vlan 99), whereas SW2 is still using default Native VLAN 1, causing untagged traffic leakage and STP PVID inconsistency.",
+    "osi_layer": "Layer 2 - Data Link",
+    "concept_tag": "VLAN",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-006",
+    "title": "Internet Access Failure (Missing NAT Overload / PAT)",
+    "symptom": "Internal LAN PCs (192.168.1.0/24) can ping their default gateway (192.168.1.1) and ISP Gateway (203.0.113.1), but cannot browse the web at 8.8.8.8.",
+    "topology_notes": "Topology: LAN Hosts (192.168.1.0/24) -> [Gi0/0] Edge-R1 [Gi0/1 - Public 203.0.113.2] -> ISP Router (203.0.113.1).",
+    "devices_involved": [
+      "Edge-R1",
+      "PC1"
+    ],
+    "show_outputs": "Edge-R1# show ip nat translations\n(No NAT translations active)\n\nEdge-R1# show ip nat statistics\nTotal active translations: 0 (0 static, 0 dynamic, 0 extended)\nOutside interfaces: GigabitEthernet0/1\nInside interfaces: GigabitEthernet0/0\nExpired translations: 0\nHits: 0  Misses: 142\n\nEdge-R1# show run | include nat\nip nat inside source list 10 interface GigabitEthernet0/1\ninterface GigabitEthernet0/0\n ip nat inside\ninterface GigabitEthernet0/1\n ip nat outside\n\nEdge-R1# show access-lists 10\nStandard IP access list 10\n    10 permit 192.168.1.0 0.0.0.255",
+    "expected_fault": "NAT Overload keyword is missing in NAT statement: ip nat inside source list 10 interface GigabitEthernet0/1. Without overload, PAT is not activated and only one host can be translated dynamically.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "NAT/PAT",
+    "severity": "Critical",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-007",
+    "title": "Extended ACL Implicit Deny Blocking Finance Database",
+    "symptom": "Users in Sales Subnet (192.168.10.0/24) cannot connect to Finance Server (192.168.20.50) on TCP port 1433 or ping.",
+    "topology_notes": "Topology: Sales PC (192.168.10.15) -> [Gi0/0] R1 [Gi0/1] -> Finance Server (192.168.20.50). ACL 101 applied inbound on Gi0/0.",
+    "devices_involved": [
+      "R1",
+      "Sales-PC",
+      "Finance-Server"
+    ],
+    "show_outputs": "R1# show access-lists 101\nExtended IP access list 101\n    10 permit tcp 192.168.10.0 0.0.0.255 host 192.168.20.50 eq 80 (32 matches)\n    20 permit tcp 192.168.10.0 0.0.0.255 host 192.168.20.50 eq 443 (88 matches)\n    30 deny ip any any (412 matches)\n\nR1# show ip interface gigabitEthernet 0/0 | include Inbound\n  Inbound  access list is 101",
+    "expected_fault": "Extended ACL 101 only permits TCP ports 80 and 443. Traffic on TCP port 1433 (Database) is dropped by the explicit/implicit deny ip any any rule at sequence 30.",
+    "osi_layer": "Layer 4 - Transport",
+    "concept_tag": "ACL",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-008",
+    "title": "OSPF Adjacency Stuck in INIT State (Hello/Dead Timer Mismatch)",
+    "symptom": "OSPF Neighbor relationship between Router R1 and Router R2 fails to form. State oscillates between DOWN and INIT.",
+    "topology_notes": "Topology: R1 [Gi0/0 - 10.1.1.1/30] <=====> [Gi0/0 - 10.1.1.2/30] R2. Area 0.",
+    "devices_involved": [
+      "R1",
+      "R2"
+    ],
+    "show_outputs": "R1# show ip ospf neighbor\n(No OSPF neighbors listed)\n\nR1# show ip ospf interface gigabitEthernet 0/0\nGigabitEthernet0/0 is up, line protocol is up\n  Internet Address 10.1.1.1/30, Area 0\n  Process ID 1, Router ID 1.1.1.1, Network Type BROADCAST, Cost: 1\n  Timer intervals configured, Hello 10, Dead 40, Wait 40, Retransmit 5\n\nR2# show ip ospf interface gigabitEthernet 0/0\nGigabitEthernet0/0 is up, line protocol is up\n  Internet Address 10.1.1.2/30, Area 0\n  Process ID 1, Router ID 2.2.2.2, Network Type BROADCAST, Cost: 1\n  Timer intervals configured, Hello 5, Dead 20, Wait 20, Retransmit 5",
+    "expected_fault": "OSPF Hello and Dead timer mismatch. R1 is configured with Hello 10 / Dead 40, while R2 is configured with Hello 5 / Dead 20 (ip ospf hello-interval 5). OSPF requires identical hello/dead timers to form adjacency.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Routing OSPF",
+    "severity": "Critical",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-009",
+    "title": "Remote Branch Network Missing from OSPF (Wildcard Mask Inversion)",
+    "symptom": "HQ Router R1 does not see the Branch LAN (172.16.50.0/24) in its routing table.",
+    "topology_notes": "Topology: Branch Router R2 -> OSPF Area 0 -> HQ Router R1.",
+    "devices_involved": [
+      "R1",
+      "R2"
+    ],
+    "show_outputs": "R2# show ip interface brief\nInterface              IP-Address      OK? Method Status                Protocol\nGigabitEthernet0/0     10.1.1.2        YES manual up                    up      \nGigabitEthernet0/1     172.16.50.1     YES manual up                    up      \n\nR2# show run | section router ospf\nrouter ospf 1\n router-id 2.2.2.2\n network 10.1.1.0 0.0.0.3 area 0\n network 172.16.50.0 255.255.255.0 area 0\n\nR1# show ip route ospf\n(172.16.50.0/24 is missing from routing table)",
+    "expected_fault": "Inverted wildcard mask on R2 OSPF configuration. The network command was typed with subnet mask 255.255.255.0 instead of wildcard mask 0.0.0.255 (network 172.16.50.0 0.0.0.255 area 0).",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Routing OSPF",
+    "severity": "Major",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-010",
+    "title": "Unreachable Static Default Route (Next-Hop IP Typo)",
+    "symptom": "Router R1 cannot route traffic to external networks. Gateway of last resort is set, but pings to next-hop fail.",
+    "topology_notes": "Topology: R1 [Gi0/1 - 203.0.113.2/30] <---> [Gi0/0 - 203.0.113.1/30] ISP-Edge.",
+    "devices_involved": [
+      "R1",
+      "ISP-Edge"
+    ],
+    "show_outputs": "R1# show ip route\nGateway of last resort is 203.0.113.10 to network 0.0.0.0\nS*    0.0.0.0/0 [1/0] via 203.0.113.10\n      203.0.113.0/30 is subnetted, 1 subnets\nC        203.0.113.0 is directly connected, GigabitEthernet0/1\n\nR1# ping 203.0.113.10\nType escape sequence to abort.\nSending 5, 100-byte ICMP Echos to 203.0.113.10, timeout is 2 seconds:\n.....\nSuccess rate is 0 percent (0/5)\n\nR1# ping 203.0.113.1\nType escape sequence to abort.\nSending 5, 100-byte ICMP Echos to 203.0.113.1, timeout is 2 seconds:\n!!!!!\nSuccess rate is 100 percent (5/5)",
+    "expected_fault": "Static route ip route 0.0.0.0 0.0.0.0 203.0.113.10 specifies invalid next-hop IP 203.0.113.10 (which is outside the /30 subnet 203.0.113.0/30). The correct ISP next-hop is 203.0.113.1.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Static Routing",
+    "severity": "Critical",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-011",
+    "title": "Guest Wi-Fi Security Bypass (Missing Guest Isolation ACL)",
+    "symptom": "Security audit reveals that Guest Wi-Fi clients (192.168.200.0/24) can access internal corporate database servers (10.0.0.10).",
+    "topology_notes": "Topology: Guest-AP -> [Gi0/0.200] Gateway-R1 [Gi0/1] -> Corporate Core (10.0.0.0/8).",
+    "devices_involved": [
+      "Gateway-R1",
+      "Guest-Client"
+    ],
+    "show_outputs": "Guest-Client> ping 10.0.0.10\nPinging 10.0.0.10 with 32 bytes of data:\nReply from 10.0.0.10: bytes=32 time=3ms TTL=127\nReply from 10.0.0.10: bytes=32 time=2ms TTL=127\n\nGateway-R1# show run interface gigabitEthernet 0/0.200\ninterface GigabitEthernet0/0.200\n encapsulation dot1Q 200\n ip address 192.168.200.1 255.255.255.0\n!\n\nGateway-R1# show access-lists\n(No access-lists configured on Gateway-R1)",
+    "expected_fault": "Guest Wi-Fi sub-interface Gi0/0.200 lacks an inbound Access Control List (Guest Isolation ACL) denying traffic to RFC 1918 private subnets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) while permitting Internet access.",
+    "osi_layer": "Layer 4 - Transport",
+    "concept_tag": "Wireless/Guest Isolation",
+    "severity": "Critical",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-012",
+    "title": "Domain Name Resolution Failure (DHCP DNS Server IP Typo)",
+    "symptom": "All LAN workstations can ping 8.8.8.8 by IP address, but cannot browse www.cisco.com or resolve any domain names.",
+    "topology_notes": "Topology: Workstations in 192.168.1.0/24 receiving IP from Router DHCP Pool. Internal DNS server is at 192.168.1.254.",
+    "devices_involved": [
+      "R1",
+      "PC-1"
+    ],
+    "show_outputs": "PC-1> ping 8.8.8.8\nPinging 8.8.8.8 with 32 bytes of data:\nReply from 8.8.8.8: bytes=32 time=12ms TTL=54\nReply from 8.8.8.8: bytes=32 time=11ms TTL=54\n\nPC-1> nslookup www.cisco.com\nDNS request timed out.\n    timeout was 2 seconds.\n*** Can't find server address for '192.168.1.250': Timed out\n\nR1# show run | section ip dhcp pool\nip dhcp pool LAN-POOL\n network 192.168.1.0 255.255.255.0\n default-router 192.168.1.1\n dns-server 192.168.1.250\n\nR1# show ip interface brief | include 192.168.1\nGigabitEthernet0/0.10  192.168.1.254   YES manual up                    up",
+    "expected_fault": "DHCP Pool LAN-POOL is configured with dns-server 192.168.1.250, which is non-existent. The valid DNS server IP is 192.168.1.254.",
+    "osi_layer": "Layer 7 - Application",
+    "concept_tag": "DNS",
+    "severity": "Major",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-013",
+    "title": "Switchport Err-Disabled (Port Security Violation)",
+    "symptom": "User plugged a mini unmanaged switch into wall jack Fa0/5. The port went dark and connectivity was lost immediately.",
+    "topology_notes": "Topology: SW1 [Fa0/5] <---> Wall Jack <---> Unmanaged Hub/Switch <---> 2 Laptops.",
+    "devices_involved": [
+      "SW1",
+      "Laptop1",
+      "Laptop2"
+    ],
+    "show_outputs": "SW1# show interfaces fastEthernet 0/5 status\nPort      Name               Status       Vlan       Duplex  Speed Type\nFa0/5     Marketing-Desk     err-disabled 10           auto   auto 10/100BaseTX\n\nSW1# show port-security interface fastEthernet 0/5\nPort Security              : Enabled\nPort Status                : Secure-shutdown\nViolation Mode             : Shutdown\nAging Time                 : 0 mins\nAging Type                 : Absolute\nSecureStatic Address Aging : Disabled\nMaximum MAC Addresses      : 1\nTotal MAC Addresses        : 1\nConfigured MAC Addresses   : 0\nSticky MAC Addresses       : 1\nLast Source Address:Vlan   : 0050.7966.6802:10\nSecurity Violation Count   : 1",
+    "expected_fault": "Port Security violation occurred on Fa0/5 due to maximum 1 MAC address policy. Connecting multiple devices triggered violation shutdown, putting interface into err-disabled state.",
+    "osi_layer": "Layer 2 - Data Link",
+    "concept_tag": "Port Security",
+    "severity": "Major",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-014",
+    "title": "Duplex Mismatch Causing Heavy Collisions & Latency",
+    "symptom": "File transfers between Core-SW and Dist-SW are extremely slow (high packet loss and late collisions).",
+    "topology_notes": "Topology: Core-SW [Gi0/1] <================> [Gi0/1] Dist-SW.",
+    "devices_involved": [
+      "Core-SW",
+      "Dist-SW"
+    ],
+    "show_outputs": "Core-SW# show interfaces gigabitEthernet 0/1\nGigabitEthernet0/1 is up, line protocol is up\n  Hardware is Gigabit Ethernet, address is 0001.9655.a101\n  Half-duplex, 100Mb/s, link type is force-up, media type is 10/100/1000BaseTX\n  58293 input errors, 42911 CRC, 0 frame, 0 overrun, 0 ignored\n  89122 late collisions, 1148 deferred\n\nDist-SW# show interfaces gigabitEthernet 0/1\nGigabitEthernet0/1 is up, line protocol is up\n  Hardware is Gigabit Ethernet, address is 0001.9655.b202\n  Full-duplex, 100Mb/s, link type is force-up, media type is 10/100/1000BaseTX\n  0 input errors, 0 CRC, 0 frame",
+    "expected_fault": "Duplex mismatch on Gi0/1. Core-SW is set to duplex half while Dist-SW is set to duplex full, resulting in severe late collisions and CRC errors.",
+    "osi_layer": "Layer 1 - Physical",
+    "concept_tag": "Physical/Duplex",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-015",
+    "title": "Router Sub-Interface 802.1Q Encapsulation Tag Mismatch",
+    "symptom": "PC in VLAN 20 (192.168.20.10) cannot ping default gateway 192.168.20.1 on Router R1.",
+    "topology_notes": "Topology: PC20 (VLAN 20) -> SW1 -> [Gi0/0] R1 (Sub-interfaces Gi0/0.10 and Gi0/0.20).",
+    "devices_involved": [
+      "PC20",
+      "SW1",
+      "R1"
+    ],
+    "show_outputs": "R1# show run interface gigabitEthernet 0/0.20\ninterface GigabitEthernet0/0.20\n encapsulation dot1Q 30\n ip address 192.168.20.1 255.255.255.0\n!\n\nSW1# show vlan id 20\nVLAN Name                             Status    Ports\n---- -------------------------------- --------- -------------------------------\n20   Accounting                       active    Fa0/10, Fa0/11",
+    "expected_fault": "Sub-interface GigabitEthernet0/0.20 has encapsulation dot1Q 30 configured instead of encapsulation dot1Q 20, tagging outbound frames with wrong VLAN ID and dropping incoming VLAN 20 frames.",
+    "osi_layer": "Layer 2 - Data Link",
+    "concept_tag": "VLAN",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-016",
+    "title": "DHCP Pool Exhaustion (No Free Leases Available)",
+    "symptom": "Newly added laptops in Training Room fail to acquire IP addresses and fall back to APIPA 169.254.x.x.",
+    "topology_notes": "Topology: 30 PCs in Training Room connected to SW1. DHCP pool hosted on Router R1.",
+    "devices_involved": [
+      "R1",
+      "SW1",
+      "Laptop30"
+    ],
+    "show_outputs": "R1# show ip dhcp pool POOL-TRAINING\nPool POOL-TRAINING :\n Utilization mark (high/low)    : 100 / 0\n Subnet size (Total/Excluded/Usable) : 16 / 1 / 15\n Number of utilized addresses   : 15\n Number of free addresses       : 0\n Number of leases               : 15\n\nR1# show run | section ip dhcp\nip dhcp excluded-address 192.168.5.1\nip dhcp pool POOL-TRAINING\n network 192.168.5.0 255.255.255.240\n default-router 192.168.5.1\n dns-server 8.8.8.8",
+    "expected_fault": "DHCP Pool POOL-TRAINING is configured with a small /28 mask (14 usable client IPs), which is 100% exhausted. The pool subnet must be expanded to /24 (255.255.255.0) to accommodate 30+ hosts.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "DHCP",
+    "severity": "Major",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-017",
+    "title": "Point-to-Point Router Interface Administratively Down",
+    "symptom": "Branch router R2 cannot reach HQ router R1. The serial or gigabit link shows Down/Down.",
+    "topology_notes": "Topology: R1 [Gi0/0 - 10.0.0.1/30] <=====> [Gi0/0 - 10.0.0.2/30] R2.",
+    "devices_involved": [
+      "R1",
+      "R2"
+    ],
+    "show_outputs": "R1# show ip interface brief gigabitEthernet 0/0\nInterface              IP-Address      OK? Method Status                Protocol\nGigabitEthernet0/0     10.0.0.1        YES manual up                    up      \n\nR2# show ip interface brief gigabitEthernet 0/0\nInterface              IP-Address      OK? Method Status                Protocol\nGigabitEthernet0/0     10.0.0.2        YES manual administratively down down    \n\nR2# show run interface gigabitEthernet 0/0\ninterface GigabitEthernet0/0\n ip address 10.0.0.2 255.255.255.252\n shutdown\n!",
+    "expected_fault": "Router R2 interface GigabitEthernet0/0 is in shutdown (administratively down) state. Issuing no shutdown is required.",
+    "osi_layer": "Layer 1 - Physical",
+    "concept_tag": "Physical/Duplex",
+    "severity": "Critical",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-018",
+    "title": "IP Address Conflict with Default Gateway (Gratuitous ARP)",
+    "symptom": "Users report intermittent connectivity drops every few seconds to the default gateway 192.168.1.1.",
+    "topology_notes": "Topology: LAN (192.168.1.0/24). R1 Gateway (192.168.1.1). Rogue static printer on LAN.",
+    "devices_involved": [
+      "R1",
+      "SW1",
+      "Printer-1"
+    ],
+    "show_outputs": "R1# show log\n%IP-4-DUPADDR: Duplicate address 192.168.1.1 on GigabitEthernet0/0, sourced by 0004.9a11.2233\n\nSW1# show mac address-table | include 0004.9a11.2233\n 10    0004.9a11.2233    DYNAMIC     Fa0/18\n\nSW1# show cdp neighbors fa0/18\n(Fa0/18 connects to Network-Printer-Office)",
+    "expected_fault": "IP Address collision. A static network printer connected to Fa0/18 was accidentally configured with IP 192.168.1.1, conflicting with Router R1 default gateway IP.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Default Gateway",
+    "severity": "Critical",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-019",
+    "title": "HSRP Split-Brain Active-Active State (Multicast Blocked by ACL)",
+    "symptom": "Both R1 and R2 report themselves as Active in HSRP group 1. Hosts experience packet drops and MAC flapping.",
+    "topology_notes": "Topology: R1 & R2 running HSRP Virtual IP 192.168.1.254 on VLAN 1.",
+    "devices_involved": [
+      "R1",
+      "R2"
+    ],
+    "show_outputs": "R1# show standby brief\n                     P indicates configured to preempt.\n                     |\nInterface   Grp  Pri P State   Active          Standby         Virtual IP\nGi0/0       1    110 P Active  local           unknown         192.168.1.254\n\nR2# show standby brief\nInterface   Grp  Pri P State   Active          Standby         Virtual IP\nGi0/0       1    100   Active  local           unknown         192.168.1.254\n\nR2# show access-lists 102\nExtended IP access list 102\n    10 permit tcp any any eq 80\n    20 permit tcp any any eq 443\n    30 deny ip any any (1984 matches)\n\nR2# show ip interface gigabitEthernet 0/0 | include Inbound\n  Inbound  access list is 102",
+    "expected_fault": "HSRP Hello packets (UDP multicast 224.0.0.2 port 1985) are blocked by inbound ACL 102 on R2, preventing R2 from hearing R1 hellos and causing both routers to claim Active status.",
+    "osi_layer": "Layer 4 - Transport",
+    "concept_tag": "FHRP/HSRP",
+    "severity": "Critical",
+    "difficulty": "Advanced"
+  },
+  {
+    "case_id": "CASE-020",
+    "title": "STP Suboptimal Root Bridge Election (Default Priority 32768)",
+    "symptom": "High-speed Core Switch is not the STP Root. All traffic flows through an old access switch (SW-Access3), causing network bottleneck.",
+    "topology_notes": "Topology: Core-SW (Gigabit uplinks) <---> Distribution Switches <---> SW-Access3.",
+    "devices_involved": [
+      "Core-SW",
+      "SW-Access3"
+    ],
+    "show_outputs": "Core-SW# show spanning-tree vlan 1\nVLAN0001\n  Spanning tree enabled protocol ieee\n  Root ID    Priority    32769\n             Address     0001.4233.1111\n             Cost        19\n             Port        24 (FastEthernet0/24)\n             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec\n\n  Bridge ID  Priority    32769  (priority 32768 sys-id-ext 1)\n             Address     0060.7022.9999\n\nCore-SW# show cdp neighbors fa0/24\nDevice ID        Local Intrfce     Holdtme    Capability  Platform  Port ID\nSW-Access3       Fas 0/24          160              S I   WS-C2960  Fas 0/24",
+    "expected_fault": "All switches have default STP priority 32768. SW-Access3 won the Root Bridge election simply because it had the lowest MAC address (0001.4233.1111). Core-SW needs spanning-tree vlan 1 priority 4096 or spanning-tree vlan 1 root primary.",
+    "osi_layer": "Layer 2 - Data Link",
+    "concept_tag": "STP",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-021",
+    "title": "SSH Remote Access Refused (Missing RSA Crypto Key & VTY Transport)",
+    "symptom": "Administrator gets Connection refused by remote host when attempting SSH to Core Router (10.1.1.1).",
+    "topology_notes": "Topology: Admin PC -> [SSH port 22] -> Core Router R1.",
+    "devices_involved": [
+      "R1",
+      "Admin-PC"
+    ],
+    "show_outputs": "Admin-PC> ssh -l admin 10.1.1.1\n% Connection refused by remote host\n\nR1# show ip ssh\n% SSH has not been enabled\n\nR1# show run | section line vty\nline vty 0 4\n login local\n transport input telnet\n!",
+    "expected_fault": "SSH is not active on R1 because RSA cryptographic keys have not been generated (crypto key generate rsa modulus 2048) and VTY lines are set to transport input telnet instead of transport input ssh.",
+    "osi_layer": "Layer 7 - Application",
+    "concept_tag": "Physical/Duplex",
+    "severity": "Minor",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-022",
+    "title": "Inbound Web Server Unreachable (Static NAT Destination IP Typo)",
+    "symptom": "External users cannot access the public Web Server at 203.0.113.80:80. Internal users can browse the server locally at 192.168.10.80.",
+    "topology_notes": "Topology: Public Users -> Edge-R1 [Gi0/1 Public] -> [Gi0/0 DMZ] -> DMZ Web Server (192.168.10.80).",
+    "devices_involved": [
+      "Edge-R1",
+      "Web-Server"
+    ],
+    "show_outputs": "Edge-R1# show ip nat translations\nPro Inside global      Inside local       Outside local      Outside global\ntcp 203.0.113.80:80    192.168.10.88:80   ---                ---\n\nEdge-R1# show run | include ip nat inside source static\nip nat inside source static tcp 192.168.10.88 80 203.0.113.80 80\n\nDMZ-Server# show ip interface brief\nInterface              IP-Address      OK? Method Status                Protocol\nFastEthernet0          192.168.10.80   YES manual up                    up",
+    "expected_fault": "Static NAT port-forwarding rule maps public IP 203.0.113.80:80 to wrong inside private IP 192.168.10.88 instead of the actual web server IP 192.168.10.80.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "NAT/PAT",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-023",
+    "title": "EIGRP AS Number Mismatch Prevents Neighbor Discovery",
+    "symptom": "EIGRP routes are not exchanging between Branch Router R1 and Headquarters Router R2.",
+    "topology_notes": "Topology: R1 [Gi0/0 - 10.10.10.1/30] <---> [Gi0/0 - 10.10.10.2/30] R2.",
+    "devices_involved": [
+      "R1",
+      "R2"
+    ],
+    "show_outputs": "R1# show ip eigrp neighbors\nEIGRP-IPv4 Neighbors for AS(100)\n(No EIGRP neighbors found)\n\nR1# show run | section router eigrp\nrouter eigrp 100\n network 10.10.10.0 0.0.0.3\n network 192.168.1.0\n\nR2# show run | section router eigrp\nrouter eigrp 200\n network 10.10.10.0 0.0.0.3\n network 192.168.2.0",
+    "expected_fault": "EIGRP Autonomous System (AS) number mismatch. R1 is running router eigrp 100 while R2 is running router eigrp 200. EIGRP routers must share the exact same AS number to form adjacency.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Routing OSPF",
+    "severity": "Major",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-024",
+    "title": "DTP Negotiation Failure on Switch Interlink",
+    "symptom": "VLAN tags are not transported between SW1 and SW2; link stays in access mode.",
+    "topology_notes": "Topology: SW1 [Gi0/24] <---> [Gi0/24] SW2.",
+    "devices_involved": [
+      "SW1",
+      "SW2"
+    ],
+    "show_outputs": "SW1# show interfaces gigabitEthernet 0/24 switchport | include Mode\nAdministrative Mode: dynamic auto\nOperational Mode: static access\n\nSW2# show interfaces gigabitEthernet 0/24 switchport | include Mode\nAdministrative Mode: dynamic auto\nOperational Mode: static access",
+    "expected_fault": "Dynamic Trunking Protocol (DTP) negotiation stalemate. Both SW1 and SW2 are set to dynamic auto. Dynamic auto will never initiate trunk formation unless the other side is set to trunk or dynamic desirable.",
+    "osi_layer": "Layer 2 - Data Link",
+    "concept_tag": "VLAN",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-025",
+    "title": "Missing Gateway of Last Resort on Edge Gateway",
+    "symptom": "LAN hosts can communicate with all internal subnets but any packet addressed to public internet IPs (e.g. 1.1.1.1) is dropped with ICMP Destination Net Unreachable.",
+    "topology_notes": "Topology: LAN (10.0.0.0/16) -> Core-R1 [Gi0/1 - 198.51.100.2/29] -> ISP-Router (198.51.100.1).",
+    "devices_involved": [
+      "Core-R1"
+    ],
+    "show_outputs": "Core-R1# show ip route\nCodes: L - local, C - connected, S - static, R - RIP, M - mobile, B - BGP\n       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area \n\nGateway of last resort is not set\n\n      10.0.0.0/8 is variably subnetted, 4 subnets, 2 masks\nC        10.0.1.0/24 is directly connected, GigabitEthernet0/0.10\nC        10.0.2.0/24 is directly connected, GigabitEthernet0/0.20\n      198.51.100.0/29 is subnetted, 1 subnets\nC        198.51.100.0 is directly connected, GigabitEthernet0/1",
+    "expected_fault": "Missing default static route on Core-R1 (ip route 0.0.0.0 0.0.0.0 198.51.100.1). Gateway of last resort is not set, so packets for unlisted networks are dropped.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Static Routing",
+    "severity": "Critical",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-026",
+    "title": "VoIP Phone Registration Drop (Missing Voice VLAN Configuration)",
+    "symptom": "Cisco IP Phone 7960 plugged between Switch Port Fa0/3 and PC powers on via PoE but displays Configuring IP... indefinitely and never reaches Call Manager.",
+    "topology_notes": "Topology: Cisco IP Phone -> SW1 [Fa0/3] (Data VLAN 10, Voice VLAN 150).",
+    "devices_involved": [
+      "SW1",
+      "IP-Phone-01"
+    ],
+    "show_outputs": "SW1# show interfaces fastEthernet 0/3 switchport\nName: Fa0/3\nSwitchport: Enabled\nAdministrative Mode: static access\nOperational Mode: static access\nAccess Mode VLAN: 10 (Data-VLAN)\nVoice VLAN: none\n\nSW1# show run interface fastEthernet 0/3\ninterface FastEthernet0/3\n switchport mode access\n switchport access vlan 10\n!",
+    "expected_fault": "Switchport Fa0/3 is missing Voice VLAN configuration (switchport voice vlan 150), preventing the IP phone from tagging voice packets with 802.1Q CoS and receiving DHCP from the voice pool.",
+    "osi_layer": "Layer 2 - Data Link",
+    "concept_tag": "VLAN",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-027",
+    "title": "IPv6 Routing Disabled Globally (Missing ipv6 unicast-routing)",
+    "symptom": "Configured IPv6 global unicast addresses on R1 interfaces, but R1 refuses to route IPv6 packets between GigabitEthernet0/0 and GigabitEthernet0/1.",
+    "topology_notes": "Topology: IPv6 Subnet A (2001:db8:acad:1::/64) <---> R1 <---> IPv6 Subnet B (2001:db8:acad:2::/64).",
+    "devices_involved": [
+      "R1"
+    ],
+    "show_outputs": "R1# show ipv6 interface brief\nGigabitEthernet0/0     [up/up]\n    FE80::1\n    2001:DB8:ACAD:1::1\nGigabitEthernet0/1     [up/up]\n    FE80::1\n    2001:DB8:ACAD:2::1\n\nR1# show ipv6 route\n% IPv6 routing not enabled\n\nR1# show run | include ipv6 unicast-routing\n(Command returns empty - not configured)",
+    "expected_fault": "Global IPv6 routing is disabled on Cisco IOS by default. ipv6 unicast-routing must be executed in global configuration mode.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Static Routing",
+    "severity": "Major",
+    "difficulty": "Beginner"
+  },
+  {
+    "case_id": "CASE-028",
+    "title": "Wireless AP Fails to Join WLC (Missing DHCP Option 43)",
+    "symptom": "Lightweight Access Point (LAP-01) acquires IP address 192.168.50.15 from DHCP but keeps broadcasting CAPWAP Discover and never discovers Wireless LAN Controller (10.0.100.10).",
+    "topology_notes": "Topology: LAP-01 in AP VLAN 50 (192.168.50.0/24) -> Router R1 -> WLC Controller (10.0.100.10 in Management VLAN).",
+    "devices_involved": [
+      "LAP-01",
+      "R1",
+      "WLC-5508"
+    ],
+    "show_outputs": "LAP-01# show capwap client status\nCAPWAP State: Discovery\nDiscovery Phase: Sent 12 Discover requests to 255.255.255.255, 0 responses.\n\nR1# show run | section ip dhcp pool AP-POOL\nip dhcp pool AP-POOL\n network 192.168.50.0 255.255.255.0\n default-router 192.168.50.1\n dns-server 8.8.8.8",
+    "expected_fault": "DHCP Pool AP-POOL is missing DHCP Option 43 (option 43 hex f1040a00640a or option 43 ip 10.0.100.10) which informs Lightweight APs of the WLC Controller IP address across Layer 3 subnets.",
+    "osi_layer": "Layer 7 - Application",
+    "concept_tag": "Wireless/Guest Isolation",
+    "severity": "Major",
+    "difficulty": "Advanced"
+  },
+  {
+    "case_id": "CASE-029",
+    "title": "ACL Applied in Wrong Direction on Outbound Interface",
+    "symptom": "Inbound web server traffic from external users is blocked when ACL 110 is applied outbound instead of inbound.",
+    "topology_notes": "Topology: Outside Internet -> [Gi0/1] Router R1 [Gi0/0] -> Internal Web Server.",
+    "devices_involved": [
+      "R1"
+    ],
+    "show_outputs": "R1# show access-lists 110\nExtended IP access list 110\n    10 permit tcp any host 192.168.1.100 eq 80\n    20 permit tcp any host 192.168.1.100 eq 443\n    30 deny ip any any (521 matches)\n\nR1# show run interface gigabitEthernet 0/1\ninterface GigabitEthernet0/1\n ip address 203.0.113.2 255.255.255.252\n ip access-group 110 out\n!",
+    "expected_fault": "ACL 110 is applied with direction out (ip access-group 110 out) on Gi0/1. Traffic coming from the internet enters Gi0/1 as inbound traffic, so the ACL must be applied in (ip access-group 110 in).",
+    "osi_layer": "Layer 4 - Transport",
+    "concept_tag": "ACL",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-030",
+    "title": "OSPF Passive-Interface Enabled on Router Interlink",
+    "symptom": "OSPF adjacency between R1 and R2 does not establish on link Gi0/0 even though both interfaces are up and in the same subnet.",
+    "topology_notes": "Topology: R1 [Gi0/0 - 192.168.12.1/30] <=====> [Gi0/0 - 192.168.12.2/30] R2.",
+    "devices_involved": [
+      "R1",
+      "R2"
+    ],
+    "show_outputs": "R1# show ip ospf neighbor\n(No neighbors found)\n\nR1# show run | section router ospf\nrouter ospf 1\n router-id 1.1.1.1\n passive-interface GigabitEthernet0/0\n network 192.168.12.0 0.0.0.3 area 0\n network 10.1.1.0 0.0.0.255 area 0\n\nR2# show ip ospf interface gigabitEthernet 0/0\nGigabitEthernet0/0 is up, line protocol is up\n  Internet Address 192.168.12.2/30, Area 0\n  Process ID 1, Router ID 2.2.2.2, Network Type BROADCAST, Cost: 1",
+    "expected_fault": "Router R1 has passive-interface GigabitEthernet0/0 configured on the transit link to R2. Passive-interface suppresses sending and receiving OSPF Hello packets, preventing neighbor formation.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "Routing OSPF",
+    "severity": "Major",
+    "difficulty": "Intermediate"
+  },
+  {
+    "case_id": "CASE-031",
+    "title": "IP NAT Pool Range Outside Subnet Mask Bounds",
+    "symptom": "Dynamic NAT pool translations fail for second host connecting out; packets are dropped with no NAT translation.",
+    "topology_notes": "Topology: Inside Hosts -> Edge-R1 [Gi0/1 Public 203.0.113.16/28] -> Internet.",
+    "devices_involved": [
+      "Edge-R1"
+    ],
+    "show_outputs": "Edge-R1# show run | include ip nat pool\nip nat pool PUBLIC-POOL 203.0.113.1 203.0.113.5 netmask 255.255.255.240\nip nat inside source list 1 pool PUBLIC-POOL\n\nEdge-R1# show ip interface brief gigabitEthernet 0/1\nInterface              IP-Address      OK? Method Status                Protocol\nGigabitEthernet0/1     203.0.113.17    YES manual up                    up",
+    "expected_fault": "NAT Pool PUBLIC-POOL defines IPs 203.0.113.1 to 203.0.113.5, but the ISP allocated subnet on Gi0/1 is 203.0.113.16/28 (usable: 203.0.113.17 to 203.0.113.30). Return traffic for 203.0.113.1 is not routed back by the ISP.",
+    "osi_layer": "Layer 3 - Network",
+    "concept_tag": "NAT/PAT",
+    "severity": "Major",
+    "difficulty": "Advanced"
+  },
+  {
+    "case_id": "CASE-032",
+    "title": "IPSec VPN Site-to-Site Tunnel Down (IKE Phase 1 PSK Mismatch)",
+    "symptom": "Site-to-Site IPSec VPN between HQ and Branch shows MM_NO_STATE. Traffic between HQ LAN (192.168.1.0/24) and Branch LAN (192.168.2.0/24) fails.",
+    "topology_notes": "Topology: HQ-R1 (Public 203.0.113.2) <== IPSec Tunnel ==> (Public 198.51.100.2) Branch-R2.",
+    "devices_involved": [
+      "HQ-R1",
+      "Branch-R2"
+    ],
+    "show_outputs": "HQ-R1# show crypto isakmp sa\nIPv4 Crypto ISAKMP SA\ndst             src             state          conn-id status\n198.51.100.2    203.0.113.2     MM_NO_STATE          0 ACTIVE (deleted)\n\nHQ-R1# show run | section crypto isakmp\ncrypto isakmp policy 10\n encr aes\n authentication pre-share\n group 2\ncrypto isakmp key Cisco123! address 198.51.100.2\n\nBranch-R2# show run | section crypto isakmp\ncrypto isakmp policy 10\n encr aes\n authentication pre-share\n group 2\ncrypto isakmp key CiscoSecret! address 203.0.113.2",
+    "expected_fault": "IKE Phase 1 ISAKMP Pre-Shared Key (PSK) mismatch. HQ-R1 is configured with Cisco123!, while Branch-R2 is configured with CiscoSecret!. Keys must match exactly for Phase 1 SA negotiation.",
+    "osi_layer": "Layer 5 - Session",
+    "concept_tag": "Physical/Duplex",
+    "severity": "Critical",
+    "difficulty": "Intermediate"
+  }
+]

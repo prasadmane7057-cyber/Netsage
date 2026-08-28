@@ -1,0 +1,445 @@
+case_id,title,symptom,topology_notes,devices_involved,show_outputs,expected_fault,osi_layer,concept_tag,severity,difficulty
+CASE-001,PC-A Cannot Ping Default Gateway (Subnet Mask Boundary Error),PC-A (192.168.10.18/28) cannot ping its default gateway Router R1 (192.168.10.1/28) or reach the Internet.,Topology: PC-A [Fa0] <---> [Fa0/1] SW1 [Gi0/1] <---> [Gi0/0] R1 (Default Gateway). Both devices are connected to VLAN 10.,"PC-A, SW1, R1","PC-A> ipconfig
+FastEthernet0 Connection:
+   IP Address......................: 192.168.10.18
+   Subnet Mask.....................: 255.255.255.240 (/28)
+   Default Gateway.................: 192.168.10.1
+
+PC-A> ping 192.168.10.1
+Pinging 192.168.10.1 with 32 bytes of data:
+Request timed out.
+Request timed out.
+Request timed out.
+Request timed out.
+Ping statistics for 192.168.10.1:
+    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)
+
+R1# show ip interface brief
+Interface              IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0     192.168.10.1    YES manual up                    up      
+GigabitEthernet0/1     unassigned      YES unset  administratively down down    
+
+R1# show run interface gigabitEthernet 0/0
+interface GigabitEthernet0/0
+ ip address 192.168.10.1 255.255.255.240
+ duplex auto
+ speed auto
+!",Subnet Mask /28 Boundary Error. The /28 mask has a block size of 16. Subnet 1 is 192.168.10.0/28 (Usable: .1-.14). Subnet 2 is 192.168.10.16/28 (Usable: .17-.30). PC-A (.18) and R1 (.1) reside in different subnets without a router.,Layer 3 - Network,Default Gateway,Major,Intermediate
+CASE-002,Inter-VLAN Routing Drop (Access Mode on Trunk Link),"PC in VLAN 10 cannot ping PC in VLAN 20. Router-on-a-stick sub-interfaces are configured on R1, but ARP fails across switchport.",Topology: PC1 (VLAN 10) & PC2 (VLAN 20) -> SW1 [Gi0/1] -> [Gi0/0] R1 (Sub-interfaces Gi0/0.10 and Gi0/0.20).,"PC1, PC2, SW1, R1","SW1# show interfaces gigabitEthernet 0/1 switchport
+Name: Gi0/1
+Switchport: Enabled
+Administrative Mode: static access
+Operational Mode: static access
+Administrative Trunking Encapsulation: dot1q
+Negotiation of Trunking: Off
+Access Mode VLAN: 1 (default)
+Trunking Native Mode VLAN: 1 (default)
+
+SW1# show interfaces trunk
+(No active trunk interfaces found)
+
+R1# show ip interface brief
+Interface              IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0     unassigned      YES unset  up                    up      
+GigabitEthernet0/0.10  192.168.10.1    YES manual up                    up      
+GigabitEthernet0/0.20  192.168.20.1    YES manual up                    up      
+
+R1# show run interface gigabitEthernet 0/0.10
+interface GigabitEthernet0/0.10
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+!","Switchport Gi0/1 connected to router R1 is configured as an Access port in VLAN 1 instead of an 802.1Q Trunk port (switchport mode trunk), causing 802.1Q tagged frames from sub-interfaces to be discarded.",Layer 2 - Data Link,VLAN,Critical,Beginner
+CASE-003,DHCP Client Broadcast Dropped (Missing IP Helper-Address),Engineering PC in VLAN 30 fails to receive an IP address via DHCP from centralized DHCP Server (10.10.10.50).,Topology: PC-Eng (VLAN 30) -> SW1 -> [Gi0/0.30] R1 [Gi0/1] -> DHCP-Server (10.10.10.50 in Server VLAN).,"PC-Eng, R1, DHCP-Server","PC-Eng> ipconfig /renew
+DHCP client renewal failed: Request timed out.
+Auto-Configuration IP Address: 169.254.42.112 (APIPA)
+
+R1# show run interface gigabitEthernet 0/0.30
+interface GigabitEthernet0/0.30
+ encapsulation dot1Q 30
+ ip address 192.168.30.1 255.255.255.0
+!
+
+R1# show ip route 10.10.10.50
+Routing entry for 10.10.10.0/24
+  Known via ""connected"", distance 0, metric 0 (connected, via interface GigabitEthernet0/1)
+  * directly connected, via GigabitEthernet0/1","Router R1 drops the client DHCP Discover broadcast (255.255.255.255:67) on sub-interface Gi0/0.30 because ip helper-address 10.10.10.50 is missing, preventing DHCP Relay forward as unicast.",Layer 3 - Network,DHCP,Major,Intermediate
+CASE-004,VLAN 30 Pruned on Trunk Link (Allowed VLAN List Misconfig),"Hosts in VLAN 10 and VLAN 20 communicate across switches SW1 and SW2, but hosts in VLAN 30 experience 100% packet loss.","Topology: SW1 [Gi0/24] <== Trunk ==> [Gi0/24] SW2. VLANs 10, 20, and 30 exist in both switches.","SW1, SW2","SW1# show interfaces trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Gi0/24      on               802.1q         trunking      1
+
+Port        Vlans allowed on trunk
+Gi0/24      10,20
+
+Port        Vlans allowed and active in management domain
+Gi0/24      10,20
+
+Port        Vlans in spanning tree forwarding state and not pruned
+Gi0/24      10,20
+
+SW1# show vlan brief
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    Fa0/1 - Fa0/10
+10   Sales                            active    Fa0/11 - Fa0/15
+20   HR                               active    Fa0/16 - Fa0/20
+30   Engineering                      active    Fa0/21 - Fa0/24","Trunk port Gi0/24 on SW1 has a restricted allowed VLAN list (switchport trunk allowed vlan 10,20) that excludes VLAN 30.",Layer 2 - Data Link,VLAN,Major,Intermediate
+CASE-005,Native VLAN Mismatch on 802.1Q Trunk Link,"Continuous console syslog errors: %CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on GigabitEthernet0/1 (99), with SW2 GigabitEthernet0/1 (1). Spanning-tree blocking port.",Topology: SW1 [Gi0/1] <== 802.1Q Trunk ==> [Gi0/1] SW2.,"SW1, SW2","SW1# show interfaces trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Gi0/1       on               802.1q         trunking      99
+
+SW2# show interfaces trunk
+Port        Mode             Encapsulation  Status        Native vlan
+Gi0/1       on               802.1q         trunking      1
+
+SW1# show spanning-tree interface gi0/1
+Vlan             Role Sts Cost      Prio.Nbr Type
+---------------- ---- --- --------- -------- --------------------------------
+VLAN0001         Root BKP 4         128.1    P2p *PVID_Inc
+VLAN0099         Desg FWD 4         128.1    P2p","Native VLAN mismatch. SW1 has native VLAN 99 configured on trunk Gi0/1 (switchport trunk native vlan 99), whereas SW2 is still using default Native VLAN 1, causing untagged traffic leakage and STP PVID inconsistency.",Layer 2 - Data Link,VLAN,Major,Intermediate
+CASE-006,Internet Access Failure (Missing NAT Overload / PAT),"Internal LAN PCs (192.168.1.0/24) can ping their default gateway (192.168.1.1) and ISP Gateway (203.0.113.1), but cannot browse the web at 8.8.8.8.",Topology: LAN Hosts (192.168.1.0/24) -> [Gi0/0] Edge-R1 [Gi0/1 - Public 203.0.113.2] -> ISP Router (203.0.113.1).,"Edge-R1, PC1","Edge-R1# show ip nat translations
+(No NAT translations active)
+
+Edge-R1# show ip nat statistics
+Total active translations: 0 (0 static, 0 dynamic, 0 extended)
+Outside interfaces: GigabitEthernet0/1
+Inside interfaces: GigabitEthernet0/0
+Expired translations: 0
+Hits: 0  Misses: 142
+
+Edge-R1# show run | include nat
+ip nat inside source list 10 interface GigabitEthernet0/1
+interface GigabitEthernet0/0
+ ip nat inside
+interface GigabitEthernet0/1
+ ip nat outside
+
+Edge-R1# show access-lists 10
+Standard IP access list 10
+    10 permit 192.168.1.0 0.0.0.255","NAT Overload keyword is missing in NAT statement: ip nat inside source list 10 interface GigabitEthernet0/1. Without overload, PAT is not activated and only one host can be translated dynamically.",Layer 3 - Network,NAT/PAT,Critical,Intermediate
+CASE-007,Extended ACL Implicit Deny Blocking Finance Database,Users in Sales Subnet (192.168.10.0/24) cannot connect to Finance Server (192.168.20.50) on TCP port 1433 or ping.,Topology: Sales PC (192.168.10.15) -> [Gi0/0] R1 [Gi0/1] -> Finance Server (192.168.20.50). ACL 101 applied inbound on Gi0/0.,"R1, Sales-PC, Finance-Server","R1# show access-lists 101
+Extended IP access list 101
+    10 permit tcp 192.168.10.0 0.0.0.255 host 192.168.20.50 eq 80 (32 matches)
+    20 permit tcp 192.168.10.0 0.0.0.255 host 192.168.20.50 eq 443 (88 matches)
+    30 deny ip any any (412 matches)
+
+R1# show ip interface gigabitEthernet 0/0 | include Inbound
+  Inbound  access list is 101",Extended ACL 101 only permits TCP ports 80 and 443. Traffic on TCP port 1433 (Database) is dropped by the explicit/implicit deny ip any any rule at sequence 30.,Layer 4 - Transport,ACL,Major,Intermediate
+CASE-008,OSPF Adjacency Stuck in INIT State (Hello/Dead Timer Mismatch),OSPF Neighbor relationship between Router R1 and Router R2 fails to form. State oscillates between DOWN and INIT.,Topology: R1 [Gi0/0 - 10.1.1.1/30] <=====> [Gi0/0 - 10.1.1.2/30] R2. Area 0.,"R1, R2","R1# show ip ospf neighbor
+(No OSPF neighbors listed)
+
+R1# show ip ospf interface gigabitEthernet 0/0
+GigabitEthernet0/0 is up, line protocol is up
+  Internet Address 10.1.1.1/30, Area 0
+  Process ID 1, Router ID 1.1.1.1, Network Type BROADCAST, Cost: 1
+  Timer intervals configured, Hello 10, Dead 40, Wait 40, Retransmit 5
+
+R2# show ip ospf interface gigabitEthernet 0/0
+GigabitEthernet0/0 is up, line protocol is up
+  Internet Address 10.1.1.2/30, Area 0
+  Process ID 1, Router ID 2.2.2.2, Network Type BROADCAST, Cost: 1
+  Timer intervals configured, Hello 5, Dead 20, Wait 20, Retransmit 5","OSPF Hello and Dead timer mismatch. R1 is configured with Hello 10 / Dead 40, while R2 is configured with Hello 5 / Dead 20 (ip ospf hello-interval 5). OSPF requires identical hello/dead timers to form adjacency.",Layer 3 - Network,Routing OSPF,Critical,Intermediate
+CASE-009,Remote Branch Network Missing from OSPF (Wildcard Mask Inversion),HQ Router R1 does not see the Branch LAN (172.16.50.0/24) in its routing table.,Topology: Branch Router R2 -> OSPF Area 0 -> HQ Router R1.,"R1, R2","R2# show ip interface brief
+Interface              IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0     10.1.1.2        YES manual up                    up      
+GigabitEthernet0/1     172.16.50.1     YES manual up                    up      
+
+R2# show run | section router ospf
+router ospf 1
+ router-id 2.2.2.2
+ network 10.1.1.0 0.0.0.3 area 0
+ network 172.16.50.0 255.255.255.0 area 0
+
+R1# show ip route ospf
+(172.16.50.0/24 is missing from routing table)",Inverted wildcard mask on R2 OSPF configuration. The network command was typed with subnet mask 255.255.255.0 instead of wildcard mask 0.0.0.255 (network 172.16.50.0 0.0.0.255 area 0).,Layer 3 - Network,Routing OSPF,Major,Beginner
+CASE-010,Unreachable Static Default Route (Next-Hop IP Typo),"Router R1 cannot route traffic to external networks. Gateway of last resort is set, but pings to next-hop fail.",Topology: R1 [Gi0/1 - 203.0.113.2/30] <---> [Gi0/0 - 203.0.113.1/30] ISP-Edge.,"R1, ISP-Edge","R1# show ip route
+Gateway of last resort is 203.0.113.10 to network 0.0.0.0
+S*    0.0.0.0/0 [1/0] via 203.0.113.10
+      203.0.113.0/30 is subnetted, 1 subnets
+C        203.0.113.0 is directly connected, GigabitEthernet0/1
+
+R1# ping 203.0.113.10
+Type escape sequence to abort.
+Sending 5, 100-byte ICMP Echos to 203.0.113.10, timeout is 2 seconds:
+.....
+Success rate is 0 percent (0/5)
+
+R1# ping 203.0.113.1
+Type escape sequence to abort.
+Sending 5, 100-byte ICMP Echos to 203.0.113.1, timeout is 2 seconds:
+!!!!!
+Success rate is 100 percent (5/5)",Static route ip route 0.0.0.0 0.0.0.0 203.0.113.10 specifies invalid next-hop IP 203.0.113.10 (which is outside the /30 subnet 203.0.113.0/30). The correct ISP next-hop is 203.0.113.1.,Layer 3 - Network,Static Routing,Critical,Beginner
+CASE-011,Guest Wi-Fi Security Bypass (Missing Guest Isolation ACL),Security audit reveals that Guest Wi-Fi clients (192.168.200.0/24) can access internal corporate database servers (10.0.0.10).,Topology: Guest-AP -> [Gi0/0.200] Gateway-R1 [Gi0/1] -> Corporate Core (10.0.0.0/8).,"Gateway-R1, Guest-Client","Guest-Client> ping 10.0.0.10
+Pinging 10.0.0.10 with 32 bytes of data:
+Reply from 10.0.0.10: bytes=32 time=3ms TTL=127
+Reply from 10.0.0.10: bytes=32 time=2ms TTL=127
+
+Gateway-R1# show run interface gigabitEthernet 0/0.200
+interface GigabitEthernet0/0.200
+ encapsulation dot1Q 200
+ ip address 192.168.200.1 255.255.255.0
+!
+
+Gateway-R1# show access-lists
+(No access-lists configured on Gateway-R1)","Guest Wi-Fi sub-interface Gi0/0.200 lacks an inbound Access Control List (Guest Isolation ACL) denying traffic to RFC 1918 private subnets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) while permitting Internet access.",Layer 4 - Transport,Wireless/Guest Isolation,Critical,Intermediate
+CASE-012,Domain Name Resolution Failure (DHCP DNS Server IP Typo),"All LAN workstations can ping 8.8.8.8 by IP address, but cannot browse www.cisco.com or resolve any domain names.",Topology: Workstations in 192.168.1.0/24 receiving IP from Router DHCP Pool. Internal DNS server is at 192.168.1.254.,"R1, PC-1","PC-1> ping 8.8.8.8
+Pinging 8.8.8.8 with 32 bytes of data:
+Reply from 8.8.8.8: bytes=32 time=12ms TTL=54
+Reply from 8.8.8.8: bytes=32 time=11ms TTL=54
+
+PC-1> nslookup www.cisco.com
+DNS request timed out.
+    timeout was 2 seconds.
+*** Can't find server address for '192.168.1.250': Timed out
+
+R1# show run | section ip dhcp pool
+ip dhcp pool LAN-POOL
+ network 192.168.1.0 255.255.255.0
+ default-router 192.168.1.1
+ dns-server 192.168.1.250
+
+R1# show ip interface brief | include 192.168.1
+GigabitEthernet0/0.10  192.168.1.254   YES manual up                    up","DHCP Pool LAN-POOL is configured with dns-server 192.168.1.250, which is non-existent. The valid DNS server IP is 192.168.1.254.",Layer 7 - Application,DNS,Major,Beginner
+CASE-013,Switchport Err-Disabled (Port Security Violation),User plugged a mini unmanaged switch into wall jack Fa0/5. The port went dark and connectivity was lost immediately.,Topology: SW1 [Fa0/5] <---> Wall Jack <---> Unmanaged Hub/Switch <---> 2 Laptops.,"SW1, Laptop1, Laptop2","SW1# show interfaces fastEthernet 0/5 status
+Port      Name               Status       Vlan       Duplex  Speed Type
+Fa0/5     Marketing-Desk     err-disabled 10           auto   auto 10/100BaseTX
+
+SW1# show port-security interface fastEthernet 0/5
+Port Security              : Enabled
+Port Status                : Secure-shutdown
+Violation Mode             : Shutdown
+Aging Time                 : 0 mins
+Aging Type                 : Absolute
+SecureStatic Address Aging : Disabled
+Maximum MAC Addresses      : 1
+Total MAC Addresses        : 1
+Configured MAC Addresses   : 0
+Sticky MAC Addresses       : 1
+Last Source Address:Vlan   : 0050.7966.6802:10
+Security Violation Count   : 1","Port Security violation occurred on Fa0/5 due to maximum 1 MAC address policy. Connecting multiple devices triggered violation shutdown, putting interface into err-disabled state.",Layer 2 - Data Link,Port Security,Major,Beginner
+CASE-014,Duplex Mismatch Causing Heavy Collisions & Latency,File transfers between Core-SW and Dist-SW are extremely slow (high packet loss and late collisions).,Topology: Core-SW [Gi0/1] <================> [Gi0/1] Dist-SW.,"Core-SW, Dist-SW","Core-SW# show interfaces gigabitEthernet 0/1
+GigabitEthernet0/1 is up, line protocol is up
+  Hardware is Gigabit Ethernet, address is 0001.9655.a101
+  Half-duplex, 100Mb/s, link type is force-up, media type is 10/100/1000BaseTX
+  58293 input errors, 42911 CRC, 0 frame, 0 overrun, 0 ignored
+  89122 late collisions, 1148 deferred
+
+Dist-SW# show interfaces gigabitEthernet 0/1
+GigabitEthernet0/1 is up, line protocol is up
+  Hardware is Gigabit Ethernet, address is 0001.9655.b202
+  Full-duplex, 100Mb/s, link type is force-up, media type is 10/100/1000BaseTX
+  0 input errors, 0 CRC, 0 frame","Duplex mismatch on Gi0/1. Core-SW is set to duplex half while Dist-SW is set to duplex full, resulting in severe late collisions and CRC errors.",Layer 1 - Physical,Physical/Duplex,Major,Intermediate
+CASE-015,Router Sub-Interface 802.1Q Encapsulation Tag Mismatch,PC in VLAN 20 (192.168.20.10) cannot ping default gateway 192.168.20.1 on Router R1.,Topology: PC20 (VLAN 20) -> SW1 -> [Gi0/0] R1 (Sub-interfaces Gi0/0.10 and Gi0/0.20).,"PC20, SW1, R1","R1# show run interface gigabitEthernet 0/0.20
+interface GigabitEthernet0/0.20
+ encapsulation dot1Q 30
+ ip address 192.168.20.1 255.255.255.0
+!
+
+SW1# show vlan id 20
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+20   Accounting                       active    Fa0/10, Fa0/11","Sub-interface GigabitEthernet0/0.20 has encapsulation dot1Q 30 configured instead of encapsulation dot1Q 20, tagging outbound frames with wrong VLAN ID and dropping incoming VLAN 20 frames.",Layer 2 - Data Link,VLAN,Major,Intermediate
+CASE-016,DHCP Pool Exhaustion (No Free Leases Available),Newly added laptops in Training Room fail to acquire IP addresses and fall back to APIPA 169.254.x.x.,Topology: 30 PCs in Training Room connected to SW1. DHCP pool hosted on Router R1.,"R1, SW1, Laptop30","R1# show ip dhcp pool POOL-TRAINING
+Pool POOL-TRAINING :
+ Utilization mark (high/low)    : 100 / 0
+ Subnet size (Total/Excluded/Usable) : 16 / 1 / 15
+ Number of utilized addresses   : 15
+ Number of free addresses       : 0
+ Number of leases               : 15
+
+R1# show run | section ip dhcp
+ip dhcp excluded-address 192.168.5.1
+ip dhcp pool POOL-TRAINING
+ network 192.168.5.0 255.255.255.240
+ default-router 192.168.5.1
+ dns-server 8.8.8.8","DHCP Pool POOL-TRAINING is configured with a small /28 mask (14 usable client IPs), which is 100% exhausted. The pool subnet must be expanded to /24 (255.255.255.0) to accommodate 30+ hosts.",Layer 3 - Network,DHCP,Major,Beginner
+CASE-017,Point-to-Point Router Interface Administratively Down,Branch router R2 cannot reach HQ router R1. The serial or gigabit link shows Down/Down.,Topology: R1 [Gi0/0 - 10.0.0.1/30] <=====> [Gi0/0 - 10.0.0.2/30] R2.,"R1, R2","R1# show ip interface brief gigabitEthernet 0/0
+Interface              IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0     10.0.0.1        YES manual up                    up      
+
+R2# show ip interface brief gigabitEthernet 0/0
+Interface              IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0     10.0.0.2        YES manual administratively down down    
+
+R2# show run interface gigabitEthernet 0/0
+interface GigabitEthernet0/0
+ ip address 10.0.0.2 255.255.255.252
+ shutdown
+!",Router R2 interface GigabitEthernet0/0 is in shutdown (administratively down) state. Issuing no shutdown is required.,Layer 1 - Physical,Physical/Duplex,Critical,Beginner
+CASE-018,IP Address Conflict with Default Gateway (Gratuitous ARP),Users report intermittent connectivity drops every few seconds to the default gateway 192.168.1.1.,Topology: LAN (192.168.1.0/24). R1 Gateway (192.168.1.1). Rogue static printer on LAN.,"R1, SW1, Printer-1","R1# show log
+%IP-4-DUPADDR: Duplicate address 192.168.1.1 on GigabitEthernet0/0, sourced by 0004.9a11.2233
+
+SW1# show mac address-table | include 0004.9a11.2233
+ 10    0004.9a11.2233    DYNAMIC     Fa0/18
+
+SW1# show cdp neighbors fa0/18
+(Fa0/18 connects to Network-Printer-Office)","IP Address collision. A static network printer connected to Fa0/18 was accidentally configured with IP 192.168.1.1, conflicting with Router R1 default gateway IP.",Layer 3 - Network,Default Gateway,Critical,Intermediate
+CASE-019,HSRP Split-Brain Active-Active State (Multicast Blocked by ACL),Both R1 and R2 report themselves as Active in HSRP group 1. Hosts experience packet drops and MAC flapping.,Topology: R1 & R2 running HSRP Virtual IP 192.168.1.254 on VLAN 1.,"R1, R2","R1# show standby brief
+                     P indicates configured to preempt.
+                     |
+Interface   Grp  Pri P State   Active          Standby         Virtual IP
+Gi0/0       1    110 P Active  local           unknown         192.168.1.254
+
+R2# show standby brief
+Interface   Grp  Pri P State   Active          Standby         Virtual IP
+Gi0/0       1    100   Active  local           unknown         192.168.1.254
+
+R2# show access-lists 102
+Extended IP access list 102
+    10 permit tcp any any eq 80
+    20 permit tcp any any eq 443
+    30 deny ip any any (1984 matches)
+
+R2# show ip interface gigabitEthernet 0/0 | include Inbound
+  Inbound  access list is 102","HSRP Hello packets (UDP multicast 224.0.0.2 port 1985) are blocked by inbound ACL 102 on R2, preventing R2 from hearing R1 hellos and causing both routers to claim Active status.",Layer 4 - Transport,FHRP/HSRP,Critical,Advanced
+CASE-020,STP Suboptimal Root Bridge Election (Default Priority 32768),"High-speed Core Switch is not the STP Root. All traffic flows through an old access switch (SW-Access3), causing network bottleneck.",Topology: Core-SW (Gigabit uplinks) <---> Distribution Switches <---> SW-Access3.,"Core-SW, SW-Access3","Core-SW# show spanning-tree vlan 1
+VLAN0001
+  Spanning tree enabled protocol ieee
+  Root ID    Priority    32769
+             Address     0001.4233.1111
+             Cost        19
+             Port        24 (FastEthernet0/24)
+             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec
+
+  Bridge ID  Priority    32769  (priority 32768 sys-id-ext 1)
+             Address     0060.7022.9999
+
+Core-SW# show cdp neighbors fa0/24
+Device ID        Local Intrfce     Holdtme    Capability  Platform  Port ID
+SW-Access3       Fas 0/24          160              S I   WS-C2960  Fas 0/24",All switches have default STP priority 32768. SW-Access3 won the Root Bridge election simply because it had the lowest MAC address (0001.4233.1111). Core-SW needs spanning-tree vlan 1 priority 4096 or spanning-tree vlan 1 root primary.,Layer 2 - Data Link,STP,Major,Intermediate
+CASE-021,SSH Remote Access Refused (Missing RSA Crypto Key & VTY Transport),Administrator gets Connection refused by remote host when attempting SSH to Core Router (10.1.1.1).,Topology: Admin PC -> [SSH port 22] -> Core Router R1.,"R1, Admin-PC","Admin-PC> ssh -l admin 10.1.1.1
+% Connection refused by remote host
+
+R1# show ip ssh
+% SSH has not been enabled
+
+R1# show run | section line vty
+line vty 0 4
+ login local
+ transport input telnet
+!",SSH is not active on R1 because RSA cryptographic keys have not been generated (crypto key generate rsa modulus 2048) and VTY lines are set to transport input telnet instead of transport input ssh.,Layer 7 - Application,Physical/Duplex,Minor,Beginner
+CASE-022,Inbound Web Server Unreachable (Static NAT Destination IP Typo),External users cannot access the public Web Server at 203.0.113.80:80. Internal users can browse the server locally at 192.168.10.80.,Topology: Public Users -> Edge-R1 [Gi0/1 Public] -> [Gi0/0 DMZ] -> DMZ Web Server (192.168.10.80).,"Edge-R1, Web-Server","Edge-R1# show ip nat translations
+Pro Inside global      Inside local       Outside local      Outside global
+tcp 203.0.113.80:80    192.168.10.88:80   ---                ---
+
+Edge-R1# show run | include ip nat inside source static
+ip nat inside source static tcp 192.168.10.88 80 203.0.113.80 80
+
+DMZ-Server# show ip interface brief
+Interface              IP-Address      OK? Method Status                Protocol
+FastEthernet0          192.168.10.80   YES manual up                    up",Static NAT port-forwarding rule maps public IP 203.0.113.80:80 to wrong inside private IP 192.168.10.88 instead of the actual web server IP 192.168.10.80.,Layer 3 - Network,NAT/PAT,Major,Intermediate
+CASE-023,EIGRP AS Number Mismatch Prevents Neighbor Discovery,EIGRP routes are not exchanging between Branch Router R1 and Headquarters Router R2.,Topology: R1 [Gi0/0 - 10.10.10.1/30] <---> [Gi0/0 - 10.10.10.2/30] R2.,"R1, R2","R1# show ip eigrp neighbors
+EIGRP-IPv4 Neighbors for AS(100)
+(No EIGRP neighbors found)
+
+R1# show run | section router eigrp
+router eigrp 100
+ network 10.10.10.0 0.0.0.3
+ network 192.168.1.0
+
+R2# show run | section router eigrp
+router eigrp 200
+ network 10.10.10.0 0.0.0.3
+ network 192.168.2.0",EIGRP Autonomous System (AS) number mismatch. R1 is running router eigrp 100 while R2 is running router eigrp 200. EIGRP routers must share the exact same AS number to form adjacency.,Layer 3 - Network,Routing OSPF,Major,Beginner
+CASE-024,DTP Negotiation Failure on Switch Interlink,VLAN tags are not transported between SW1 and SW2; link stays in access mode.,Topology: SW1 [Gi0/24] <---> [Gi0/24] SW2.,"SW1, SW2","SW1# show interfaces gigabitEthernet 0/24 switchport | include Mode
+Administrative Mode: dynamic auto
+Operational Mode: static access
+
+SW2# show interfaces gigabitEthernet 0/24 switchport | include Mode
+Administrative Mode: dynamic auto
+Operational Mode: static access",Dynamic Trunking Protocol (DTP) negotiation stalemate. Both SW1 and SW2 are set to dynamic auto. Dynamic auto will never initiate trunk formation unless the other side is set to trunk or dynamic desirable.,Layer 2 - Data Link,VLAN,Major,Intermediate
+CASE-025,Missing Gateway of Last Resort on Edge Gateway,LAN hosts can communicate with all internal subnets but any packet addressed to public internet IPs (e.g. 1.1.1.1) is dropped with ICMP Destination Net Unreachable.,Topology: LAN (10.0.0.0/16) -> Core-R1 [Gi0/1 - 198.51.100.2/29] -> ISP-Router (198.51.100.1).,Core-R1,"Core-R1# show ip route
+Codes: L - local, C - connected, S - static, R - RIP, M - mobile, B - BGP
+       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area 
+
+Gateway of last resort is not set
+
+      10.0.0.0/8 is variably subnetted, 4 subnets, 2 masks
+C        10.0.1.0/24 is directly connected, GigabitEthernet0/0.10
+C        10.0.2.0/24 is directly connected, GigabitEthernet0/0.20
+      198.51.100.0/29 is subnetted, 1 subnets
+C        198.51.100.0 is directly connected, GigabitEthernet0/1","Missing default static route on Core-R1 (ip route 0.0.0.0 0.0.0.0 198.51.100.1). Gateway of last resort is not set, so packets for unlisted networks are dropped.",Layer 3 - Network,Static Routing,Critical,Beginner
+CASE-026,VoIP Phone Registration Drop (Missing Voice VLAN Configuration),Cisco IP Phone 7960 plugged between Switch Port Fa0/3 and PC powers on via PoE but displays Configuring IP... indefinitely and never reaches Call Manager.,"Topology: Cisco IP Phone -> SW1 [Fa0/3] (Data VLAN 10, Voice VLAN 150).","SW1, IP-Phone-01","SW1# show interfaces fastEthernet 0/3 switchport
+Name: Fa0/3
+Switchport: Enabled
+Administrative Mode: static access
+Operational Mode: static access
+Access Mode VLAN: 10 (Data-VLAN)
+Voice VLAN: none
+
+SW1# show run interface fastEthernet 0/3
+interface FastEthernet0/3
+ switchport mode access
+ switchport access vlan 10
+!","Switchport Fa0/3 is missing Voice VLAN configuration (switchport voice vlan 150), preventing the IP phone from tagging voice packets with 802.1Q CoS and receiving DHCP from the voice pool.",Layer 2 - Data Link,VLAN,Major,Intermediate
+CASE-027,IPv6 Routing Disabled Globally (Missing ipv6 unicast-routing),"Configured IPv6 global unicast addresses on R1 interfaces, but R1 refuses to route IPv6 packets between GigabitEthernet0/0 and GigabitEthernet0/1.",Topology: IPv6 Subnet A (2001:db8:acad:1::/64) <---> R1 <---> IPv6 Subnet B (2001:db8:acad:2::/64).,R1,"R1# show ipv6 interface brief
+GigabitEthernet0/0     [up/up]
+    FE80::1
+    2001:DB8:ACAD:1::1
+GigabitEthernet0/1     [up/up]
+    FE80::1
+    2001:DB8:ACAD:2::1
+
+R1# show ipv6 route
+% IPv6 routing not enabled
+
+R1# show run | include ipv6 unicast-routing
+(Command returns empty - not configured)",Global IPv6 routing is disabled on Cisco IOS by default. ipv6 unicast-routing must be executed in global configuration mode.,Layer 3 - Network,Static Routing,Major,Beginner
+CASE-028,Wireless AP Fails to Join WLC (Missing DHCP Option 43),Lightweight Access Point (LAP-01) acquires IP address 192.168.50.15 from DHCP but keeps broadcasting CAPWAP Discover and never discovers Wireless LAN Controller (10.0.100.10).,Topology: LAP-01 in AP VLAN 50 (192.168.50.0/24) -> Router R1 -> WLC Controller (10.0.100.10 in Management VLAN).,"LAP-01, R1, WLC-5508","LAP-01# show capwap client status
+CAPWAP State: Discovery
+Discovery Phase: Sent 12 Discover requests to 255.255.255.255, 0 responses.
+
+R1# show run | section ip dhcp pool AP-POOL
+ip dhcp pool AP-POOL
+ network 192.168.50.0 255.255.255.0
+ default-router 192.168.50.1
+ dns-server 8.8.8.8",DHCP Pool AP-POOL is missing DHCP Option 43 (option 43 hex f1040a00640a or option 43 ip 10.0.100.10) which informs Lightweight APs of the WLC Controller IP address across Layer 3 subnets.,Layer 7 - Application,Wireless/Guest Isolation,Major,Advanced
+CASE-029,ACL Applied in Wrong Direction on Outbound Interface,Inbound web server traffic from external users is blocked when ACL 110 is applied outbound instead of inbound.,Topology: Outside Internet -> [Gi0/1] Router R1 [Gi0/0] -> Internal Web Server.,R1,"R1# show access-lists 110
+Extended IP access list 110
+    10 permit tcp any host 192.168.1.100 eq 80
+    20 permit tcp any host 192.168.1.100 eq 443
+    30 deny ip any any (521 matches)
+
+R1# show run interface gigabitEthernet 0/1
+interface GigabitEthernet0/1
+ ip address 203.0.113.2 255.255.255.252
+ ip access-group 110 out
+!","ACL 110 is applied with direction out (ip access-group 110 out) on Gi0/1. Traffic coming from the internet enters Gi0/1 as inbound traffic, so the ACL must be applied in (ip access-group 110 in).",Layer 4 - Transport,ACL,Major,Intermediate
+CASE-030,OSPF Passive-Interface Enabled on Router Interlink,OSPF adjacency between R1 and R2 does not establish on link Gi0/0 even though both interfaces are up and in the same subnet.,Topology: R1 [Gi0/0 - 192.168.12.1/30] <=====> [Gi0/0 - 192.168.12.2/30] R2.,"R1, R2","R1# show ip ospf neighbor
+(No neighbors found)
+
+R1# show run | section router ospf
+router ospf 1
+ router-id 1.1.1.1
+ passive-interface GigabitEthernet0/0
+ network 192.168.12.0 0.0.0.3 area 0
+ network 10.1.1.0 0.0.0.255 area 0
+
+R2# show ip ospf interface gigabitEthernet 0/0
+GigabitEthernet0/0 is up, line protocol is up
+  Internet Address 192.168.12.2/30, Area 0
+  Process ID 1, Router ID 2.2.2.2, Network Type BROADCAST, Cost: 1","Router R1 has passive-interface GigabitEthernet0/0 configured on the transit link to R2. Passive-interface suppresses sending and receiving OSPF Hello packets, preventing neighbor formation.",Layer 3 - Network,Routing OSPF,Major,Intermediate
+CASE-031,IP NAT Pool Range Outside Subnet Mask Bounds,Dynamic NAT pool translations fail for second host connecting out; packets are dropped with no NAT translation.,Topology: Inside Hosts -> Edge-R1 [Gi0/1 Public 203.0.113.16/28] -> Internet.,Edge-R1,"Edge-R1# show run | include ip nat pool
+ip nat pool PUBLIC-POOL 203.0.113.1 203.0.113.5 netmask 255.255.255.240
+ip nat inside source list 1 pool PUBLIC-POOL
+
+Edge-R1# show ip interface brief gigabitEthernet 0/1
+Interface              IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/1     203.0.113.17    YES manual up                    up","NAT Pool PUBLIC-POOL defines IPs 203.0.113.1 to 203.0.113.5, but the ISP allocated subnet on Gi0/1 is 203.0.113.16/28 (usable: 203.0.113.17 to 203.0.113.30). Return traffic for 203.0.113.1 is not routed back by the ISP.",Layer 3 - Network,NAT/PAT,Major,Advanced
+CASE-032,IPSec VPN Site-to-Site Tunnel Down (IKE Phase 1 PSK Mismatch),Site-to-Site IPSec VPN between HQ and Branch shows MM_NO_STATE. Traffic between HQ LAN (192.168.1.0/24) and Branch LAN (192.168.2.0/24) fails.,Topology: HQ-R1 (Public 203.0.113.2) <== IPSec Tunnel ==> (Public 198.51.100.2) Branch-R2.,"HQ-R1, Branch-R2","HQ-R1# show crypto isakmp sa
+IPv4 Crypto ISAKMP SA
+dst             src             state          conn-id status
+198.51.100.2    203.0.113.2     MM_NO_STATE          0 ACTIVE (deleted)
+
+HQ-R1# show run | section crypto isakmp
+crypto isakmp policy 10
+ encr aes
+ authentication pre-share
+ group 2
+crypto isakmp key Cisco123! address 198.51.100.2
+
+Branch-R2# show run | section crypto isakmp
+crypto isakmp policy 10
+ encr aes
+ authentication pre-share
+ group 2
+crypto isakmp key CiscoSecret! address 203.0.113.2","IKE Phase 1 ISAKMP Pre-Shared Key (PSK) mismatch. HQ-R1 is configured with Cisco123!, while Branch-R2 is configured with CiscoSecret!. Keys must match exactly for Phase 1 SA negotiation.",Layer 5 - Session,Physical/Duplex,Critical,Intermediate

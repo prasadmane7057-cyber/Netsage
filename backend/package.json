@@ -1,0 +1,35 @@
+{
+  "name": "netsage-ai-backend",
+  "version": "1.0.0",
+  "description": "Backend API for NetSage AI Network Troubleshooting Assistant with Human-in-the-Loop Review",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "seed": "node services/seedService.js",
+    "test": "node tests/api.test.js"
+  },
+  "keywords": [
+    "cisco",
+    "packet-tracer",
+    "ai-troubleshooting",
+    "network-diagnostics",
+    "human-in-the-loop",
+    "osi-layers",
+    "express",
+    "mongodb"
+  ],
+  "author": "NetSage AI Team",
+  "license": "MIT",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.5",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.2.4"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}
